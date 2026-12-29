@@ -1902,7 +1902,7 @@
           renderLockedPlayerModal("Ошибка подключения к комнате: " + err.message, true);
         }
       };
-    } else {
+     } else {
       const hostBtn = document.getElementById("net-host-btn");
       if (!hostBtn) return;
       hostBtn.onclick = async () => {
@@ -1924,6 +1924,16 @@
         try {
           const fb = await loadFirebaseSDK();
           fbRef = fb;
+          fbApp = getOrCreateFirebaseApp(fb, parsedCfg);
+          db = fb.getDatabase(fbApp);
+
+          const metaRef = fb.ref(db, `rooms/${room}/meta`);
+          const existingMeta = await fb.get(metaRef);
+          if (existingMeta.exists() && existingMeta.val().gmSecret !== gmSecret) {
+            hostBtn.disabled = false;
+            return alert(`Комната [${room}] уже занята другим ГМ-ом или создана со старым ключом! Введите другой код комнаты.`);
+          }
+
           activeGmCfg = parsedCfg;
           safeSet("localStorage", "pb_gm_firebase_cfg", rawCfg);
           safeSet("localStorage", "pb_gm_max_players", String(maxPlayers));
@@ -1936,10 +1946,7 @@
 
           const passwordHash = rawPass ? await hashRoomPassword(currentRoom, rawPass) : "";
 
-          fbApp = getOrCreateFirebaseApp(fb, parsedCfg);
-          db = fb.getDatabase(fbApp);
-
-          await fb.set(fb.ref(db, `rooms/${currentRoom}/meta`), {
+          await fb.set(metaRef, {
             gmId: myId,
             gmSecret: gmSecret,
             maxPlayers: maxPlayers,
