@@ -115,6 +115,7 @@
   let histWidgetEl = null;
   let histCloseTimer = null;
   let lastAnnouncedHistId = null;
+  let clearLockUntil = 0;
 
   const playedSimIds = new Set();
   const deletedDiceIds = new Map();
@@ -1397,7 +1398,6 @@
       unsubDiceRoot = null;
     }
 
-    // При переключении между своим листом и стримом игрока очищаем локальный 3D-стол перед загрузкой стола владельца
     if (attachedSheetOwner && attachedSheetOwner !== sheetUid) {
       removeDice(state.dice.map((d) => d.id), false);
       state.history = {};
@@ -1465,6 +1465,7 @@
 
   function executeUnifiedThrow(movingList, label) {
     if (!movingList.length) return;
+    clearLockUntil = 0;
     const { w, h } = getScreenSize();
     const hw = w / 2;
     const hh = h / 2;
@@ -1792,9 +1793,13 @@
     }
 
     if (syncDb && Object.keys(patch).length) {
-      dbUpdatePath("dice", patch);
       if (!state.dice.length) {
+        clearLockUntil = now + 2000;
+        dbSetPath("dice", null);
         dbSetPath("lastSim", null);
+        dbSetPath("hands", null);
+      } else {
+        dbUpdatePath("dice", patch);
       }
     }
 
@@ -1804,6 +1809,48 @@
     }
     updateReadout();
     renderAll();
+  }
+
+  function clearAllDiceEverywhere() {
+    const now = Date.now();
+    clearLockUntil = now + 2500;
+    activeReplay = null;
+    hand = null;
+    marquee = null;
+
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+
+    for (const d of state.dice) {
+      deletedDiceIds.set(d.id, now);
+      if (scene && d.mesh) scene.remove(d.mesh);
+    }
+    if (state.remoteDice) {
+      for (const id in state.remoteDice) {
+        deletedDiceIds.set(id, now);
+      }
+    }
+
+    state.dice = [];
+    state.selected.clear();
+    state.remoteDice = {};
+    state.remoteHands = {};
+    state.remoteSim = null;
+    state.poolSpawnedIds = [];
+    state.poolSpawnedSig = "";
+
+    dbSetPath("dice", null);
+    dbSetPath("lastSim", null);
+    dbSetPath("hands", null);
+
+    if (cvs2d) {
+      const ctx = cvs2d.getContext("2d");
+      if (ctx) ctx.clearRect(0, 0, cvs2d.width, cvs2d.height);
+    }
+    if (renderer) renderer.clear();
+    updateReadout();
   }
 
   function bindInput() {
@@ -2127,12 +2174,14 @@
 
   function applyRemoteState(remoteDice, remoteHands, remoteSim) {
     if (!THREE) return;
+    const now = Date.now();
+    if (now < clearLockUntil) return;
+
     const me = getIdentity();
     const valid = new Set();
 
-    const now = Date.now();
     for (const [delId, ts] of deletedDiceIds.entries()) {
-      if (now - ts > 5000) deletedDiceIds.delete(delId);
+      if (now - ts > 6000) deletedDiceIds.delete(delId);
     }
 
     Object.values(remoteDice || {}).forEach((sp) => {
@@ -2270,6 +2319,7 @@
   }
 
   function syncFromRemote(remoteDice, remoteHands, remoteSim) {
+    if (Date.now() < clearLockUntil) return;
     if (THREE) {
       applyRemoteState(remoteDice, remoteHands, remoteSim);
       return;
@@ -2425,18 +2475,7 @@
     document.getElementById("pbd-clr").onclick = (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const ids = state.dice.map((d) => d.id);
-      if (ids.length) {
-        removeDice(ids, true);
-      }
-      state.poolSpawnedIds = [];
-      state.poolSpawnedSig = "";
-      if (renderer) renderer.clear();
-      if (cvs2d) {
-        const ctx = cvs2d.getContext("2d");
-        if (ctx) ctx.clearRect(0, 0, cvs2d.width, cvs2d.height);
-      }
-      updateReadout();
+      clearAllDiceEverywhere();
     };
 
     const thWrap = document.getElementById("pbd-themes");
