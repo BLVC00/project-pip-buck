@@ -351,11 +351,7 @@
   }
 
   function clearPool() {
-    if (state.poolSpawnedIds.length) {
-      removeDice(state.poolSpawnedIds.slice(), true);
-      state.poolSpawnedIds = [];
-      state.poolSpawnedSig = "";
-    }
+    clearAllDiceEverywhere();
     state.pool = {};
     state.bonus = 0;
     const bonusIn = document.getElementById("pbd-bonus");
@@ -1813,7 +1809,7 @@
 
   function clearAllDiceEverywhere() {
     const now = Date.now();
-    clearLockUntil = now + 2500;
+    clearLockUntil = now + 3500;
     activeReplay = null;
     hand = null;
     marquee = null;
@@ -1826,6 +1822,12 @@
     for (const d of state.dice) {
       deletedDiceIds.set(d.id, now);
       if (scene && d.mesh) scene.remove(d.mesh);
+    }
+    if (scene && Array.isArray(scene.children)) {
+      for (let i = scene.children.length - 1; i >= 0; i--) {
+        const obj = scene.children[i];
+        if (obj && obj.isMesh) scene.remove(obj);
+      }
     }
     if (state.remoteDice) {
       for (const id in state.remoteDice) {
@@ -2472,11 +2474,11 @@
       if (!state.selected.size) state.dice.forEach((d) => state.selected.add(d.id));
       throwList(state.dice.filter((d) => state.selected.has(d.id)), undefined, undefined, "Переброс");
     };
-    document.getElementById("pbd-clr").onclick = (e) => {
+    document.getElementById("pbd-clr").addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
       clearAllDiceEverywhere();
-    };
+    });
 
     const thWrap = document.getElementById("pbd-themes");
     DICE_THEMES.forEach((t) => {
