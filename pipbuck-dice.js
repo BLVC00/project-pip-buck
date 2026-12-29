@@ -1767,7 +1767,8 @@
     for (const id of ids) {
       const idx = state.dice.findIndex((d) => d.id === id);
       if (idx !== -1) {
-        scene?.remove(state.dice[idx].mesh);
+        const mesh = state.dice[idx].mesh;
+        if (scene && mesh) scene.remove(mesh);
         state.dice.splice(idx, 1);
       }
       state.selected.delete(id);
@@ -1777,8 +1778,24 @@
       }
     }
 
+    if (activeReplay && activeReplay.tracks) {
+      for (const id of ids) delete activeReplay.tracks[id];
+      if (!Object.keys(activeReplay.tracks).length) activeReplay = null;
+    }
+
+    if (hand && hand.items) {
+      hand.items = hand.items.filter((it) => !removedSet.has(it.die.id));
+      if (!hand.items.length) {
+        hand = null;
+        if (syncDb) syncHandToDb(true);
+      }
+    }
+
     if (syncDb && Object.keys(patch).length) {
       dbUpdatePath("dice", patch);
+      if (!state.dice.length) {
+        dbSetPath("lastSim", null);
+      }
     }
 
     if (state.poolSpawnedIds.length) {
@@ -2405,10 +2422,21 @@
       if (!state.selected.size) state.dice.forEach((d) => state.selected.add(d.id));
       throwList(state.dice.filter((d) => state.selected.has(d.id)), undefined, undefined, "Переброс");
     };
-    document.getElementById("pbd-clr").onclick = () => {
-      removeDice(state.dice.map((d) => d.id), true);
+    document.getElementById("pbd-clr").onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const ids = state.dice.map((d) => d.id);
+      if (ids.length) {
+        removeDice(ids, true);
+      }
       state.poolSpawnedIds = [];
       state.poolSpawnedSig = "";
+      if (renderer) renderer.clear();
+      if (cvs2d) {
+        const ctx = cvs2d.getContext("2d");
+        if (ctx) ctx.clearRect(0, 0, cvs2d.width, cvs2d.height);
+      }
+      updateReadout();
     };
 
     const thWrap = document.getElementById("pbd-themes");
