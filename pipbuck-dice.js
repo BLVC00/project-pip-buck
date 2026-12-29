@@ -2474,11 +2474,16 @@
       if (!state.selected.size) state.dice.forEach((d) => state.selected.add(d.id));
       throwList(state.dice.filter((d) => state.selected.has(d.id)), undefined, undefined, "Переброс");
     };
-    document.getElementById("pbd-clr").addEventListener("click", (e) => {
+
+    const handleClearTableBtn = (e) => {
+      const btn = e.target.closest("#pbd-clr");
+      if (!btn) return;
       e.preventDefault();
       e.stopPropagation();
       clearAllDiceEverywhere();
-    });
+    };
+    panelEl.addEventListener("pointerdown", handleClearTableBtn, true);
+    panelEl.addEventListener("click", handleClearTableBtn, true);
 
     const thWrap = document.getElementById("pbd-themes");
     DICE_THEMES.forEach((t) => {
@@ -2598,6 +2603,19 @@
       pwrBtn.addEventListener("click", () => {
         togglePanel(false);
         removeDice(state.dice.map((d) => d.id), false);
+      }, true);
+    }
+
+    // При подтверждении аппаратной кнопки СБРОС очищаем также кубы, пул и историю бросков
+    const rstBtn = document.getElementById("btn-rst");
+    if (rstBtn) {
+      rstBtn.addEventListener("click", () => {
+        if (rstBtn.dataset.c === "1") {
+          clearPool();
+          state.history = {};
+          renderHistory(false);
+          dbSetPath("history", null);
+        }
       }, true);
     }
   }
