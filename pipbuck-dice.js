@@ -123,7 +123,6 @@
   const matCache = new Map();
   const geoCache = new Map();
 
-  // Firebase мост с pipbuck-online.js (привязан к конкретному владельцу листа)
   let fbSdk = null;
   let fbApp = null;
   let fbDb = null;
@@ -242,9 +241,6 @@
     } catch (e) {}
   }
 
-  // =========================================================================
-  // СТИЛИ В ДУХЕ ЭЛТ-ТЕРМИНАЛА ПИП-БАК 3000
-  // =========================================================================
   const styleEl = document.createElement("style");
   styleEl.textContent = `
     .top-deck { flex-wrap: wrap !important; }
@@ -312,9 +308,6 @@
   `;
   document.head.appendChild(styleEl);
 
-  // =========================================================================
-  // СБОР ПУЛА (ГОРСТИ) И ПОВТОРНЫЙ БРОСОК УЖЕ СОЗДАННЫХ КУБОВ
-  // =========================================================================
   function getPoolSignature() {
     const keys = Object.keys(state.pool).filter((k) => (Number(state.pool[k]) || 0) > 0).sort();
     const parts = keys.map((k) => `${k}:${Number(state.pool[k])}`);
@@ -495,9 +488,6 @@
     }
   }
 
-  // =========================================================================
-  // ГРАНИ, ПОДСЧЁТ С ФИШКОЙ БОНУСА И ТЕКСТУРЫ THREE.JS
-  // =========================================================================
   function getFaceLabel(type, idx, isPct, bonusVal) {
     if (type === "bonus") return formatBonus(bonusVal) || "0";
     if (SPECIAL_FACES[type]) return SPECIAL_FACES[type][idx] || " ";
@@ -831,9 +821,6 @@
     };
   }
 
-  // =========================================================================
-  // ДЕТЕРМИНИРОВАННАЯ ФИЗИКА СТОЛА (30 FPS КАДРОВЫЕ ТРЕКИ)
-  // =========================================================================
   function simulateThrowTracks(movingDice, allDice, hw, hh) {
     const SIM_FPS = 30;
     const SUB_STEPS = 4;
@@ -1045,9 +1032,6 @@
     return { fps: SIM_FPS, tracks };
   }
 
-  // =========================================================================
-  // THREE.JS СЛОИ НА ЭКРАНЕ ПИП-БАКА
-  // =========================================================================
   function ensureLayers() {
     if (!crtScreen) return false;
 
@@ -1218,9 +1202,6 @@
     }
   }
 
-  // =========================================================================
-  // ЦИКЛ АНИМАЦИИ (АВТОМАТИЧЕСКИ ОСТАНАВЛИВАЕТСЯ В ПОКОЕ)
-  // =========================================================================
   function updateHeldDiePose(d, slotIdx, wx, wz, shake, now, dt, hw, hh) {
     const step = d.hitR * 1.95;
     const off = getHandSlotOffset(slotIdx, step);
@@ -1348,9 +1329,6 @@
     rafId = requestAnimationFrame(frame);
   }
 
-  // =========================================================================
-  // СИНХРОНИЗАЦИЯ С ЛИЧНЫМ СТОЛОМ ВЛАДЕЛЬЦА ЛИСТА В FIREBASE
-  // =========================================================================
   function detectRoomConfig() {
     const activeBox = document.getElementById("net-active");
     const isConnectedUi = activeBox && activeBox.style.display !== "none";
@@ -1593,9 +1571,6 @@
     }
   }
 
-  // =========================================================================
-  // КОМПАКТНОЕ ОКНО ИСТОРИИ В ПРАВОМ НИЖНЕМ УГЛУ ЭЛТ-ЭКРАНА
-  // =========================================================================
   function ensureHistoryWidget() {
     if (histWidgetEl || !crtScreen) return;
     histWidgetEl = document.createElement("div");
@@ -1711,9 +1686,6 @@
     }).join("");
   }
 
-  // =========================================================================
-  // УПРАВЛЕНИЕ МЫШЬЮ И КЛАВИШАМИ (ХВАТ РУКОЙ, ВСТРЯХИВАНИЕ R, БРОСОК, ВЫДЕЛЕНИЕ)
-  // =========================================================================
   function hitDie(wx, wz) {
     if (!state.dice.length) return null;
     let best = null;
@@ -2060,9 +2032,6 @@
     });
   }
 
-  // =========================================================================
-  // СОЗДАНИЕ И СИНХРОНИЗАЦИЯ КУБОВ И ФИШЕК БОНУСА
-  // =========================================================================
   function createDieMeshAndRecord(spec) {
     const oldIdx = state.dice.findIndex((x) => x.id === spec.id);
     if (oldIdx !== -1) {
@@ -2333,9 +2302,6 @@
     }).catch(() => {});
   }
 
-  // =========================================================================
-  // ИНТЕРФЕЙС ПУЛА, ФИШКИ БОНУСА И КНОПОК ПИП-БАКА
-  // =========================================================================
   function updateReadout() {
     const cntEl = document.getElementById("pbd-cnt-lbl");
     if (cntEl) cntEl.textContent = `${state.dice.length}/${MAX_DICE}`;
@@ -2538,7 +2504,6 @@
     if (!crtScreen || !screenContent || !desktopCanvas) return;
     initialized = true;
 
-    // Кнопка "КУБЫ" на верхней панели корпуса Пип-Бака
     const diceBtn = document.createElement("button");
     diceBtn.type = "button";
     diceBtn.className = "hw-btn";
@@ -2562,7 +2527,6 @@
       togglePanel();
     });
 
-    // Запасная привязка на нижнюю кнопку RADIO -> DICE
     const radioBtn = Array.from(document.querySelectorAll(".rocker-btn")).find(
       (b) => (b.getAttribute("onclick") || "").includes("'RADIO'") || b.textContent.trim() === "RADIO"
     );
@@ -2580,7 +2544,6 @@
     buildPanel();
     ensureHistoryWidget();
 
-    // Клик по плашке навыка D4–D20 на листе Пип-Бака бросает соответствующий 3D-куб
     desktopCanvas.addEventListener("click", (e) => {
       const badge = e.target.closest(".dice-badge");
       if (!badge) return;
@@ -2593,7 +2556,6 @@
       spawnDice([{ type, pct: false }], skillName);
     });
 
-    // Подключаемся к активной Firebase-комнате и листу текущего владельца
     setInterval(() => {
       ensureFirebaseConnected().catch(() => {});
     }, 600);
@@ -2606,7 +2568,6 @@
       }, true);
     }
 
-    // При подтверждении аппаратной кнопки СБРОС очищаем также кубы, пул и историю бросков
     const rstBtn = document.getElementById("btn-rst");
     if (rstBtn) {
       rstBtn.addEventListener("click", () => {
