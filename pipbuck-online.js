@@ -231,7 +231,8 @@
   }
 
   let dataPanelOpen = false;
-  let viewingTargetId = myId;
+let viewingTargetId = myId;
+window.pbGetActiveSheetOwner = () => viewingTargetId || myId;
   let isGmEditingTarget = false;
   let ownSnapshotBeforeStream = null;
   let lastRenderedPacketHash = "";

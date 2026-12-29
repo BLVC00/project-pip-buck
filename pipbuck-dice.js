@@ -117,15 +117,17 @@
   let lastAnnouncedHistId = null;
 
   const playedSimIds = new Set();
+  const deletedDiceIds = new Map();
   const remoteHandSeq = new Map();
   const matCache = new Map();
   const geoCache = new Map();
 
-  // Firebase мост с pipbuck-online.js
+  // Firebase мост с pipbuck-online.js (привязан к конкретному владельцу листа)
   let fbSdk = null;
   let fbApp = null;
   let fbDb = null;
   let attachedRoom = null;
+  let attachedSheetOwner = null;
   let unsubDiceRoot = null;
 
   const uid = (p) => (p || "d_") + Math.random().toString(36).slice(2, 9);
@@ -167,6 +169,13 @@
     const nick = cleanText(safeGet("localStorage", "pb_name"), 28) || "Выживший";
     const isGm = safeGet("sessionStorage", "pb_is_player") !== "true";
     return { uid: myUid, nick, isGm };
+  }
+
+  function getActiveSheetUid() {
+    if (typeof window.pbGetActiveSheetOwner === "function") {
+      return window.pbGetActiveSheetOwner();
+    }
+    return getIdentity().uid;
   }
 
   function getScreenSize() {
@@ -1343,18 +1352,22 @@
   }
 
   // =========================================================================
-  // СИНХРОНИЗАЦИЯ С FIREBASE КОМНАТОЙ ПИП-БАКА
+  // СИНХРОНИЗАЦИЯ С ЛИЧНЫМ СТОЛОМ ВЛАДЕЛЬЦА ЛИСТА В FIREBASE
   // =========================================================================
   function detectRoomConfig() {
+    const activeBox = document.getElementById("net-active");
+    const isConnectedUi = activeBox && activeBox.style.display !== "none";
     const badge = document.getElementById("pb-room-badge");
-    const roomFromDom = badge ? cleanRoomCode(badge.textContent) : "";
+    const roomFromDom = (badge && isConnectedUi) ? cleanRoomCode(badge.textContent) : "";
+
+    if (!roomFromDom) return { cfg: null, room: "" };
 
     const invRaw = safeGet("localStorage", "pb_invite_cache") || safeGet("sessionStorage", "pb_invite_cache");
     if (invRaw) {
       try {
         const inv = JSON.parse(invRaw);
         if (inv && isValidFirebaseCfg(inv.cfg)) {
-          return { cfg: inv.cfg, room: roomFromDom || cleanRoomCode(inv.room) };
+          return { cfg: inv.cfg, room: roomFromDom };
         }
       } catch (e) {}
     }
@@ -1363,9 +1376,7 @@
     if (gmCfgRaw) {
       try {
         const cfg = parseFirebaseConfig(gmCfgRaw);
-        const savedRooms = JSON.parse(safeGet("localStorage", "pb_gm_rooms_list") || "[]");
-        const room = roomFromDom || (Array.isArray(savedRooms) && savedRooms[0] ? cleanRoomCode(savedRooms[0]) : "");
-        return { cfg, room };
+        return { cfg, room: roomFromDom };
       } catch (e) {}
     }
 
@@ -1375,11 +1386,22 @@
   async function ensureFirebaseConnected() {
     const { cfg, room } = detectRoomConfig();
     if (!cfg || !room) return null;
-    if (attachedRoom === room && fbDb && fbSdk) return { fbSdk, fbDb, room };
+    const sheetUid = getActiveSheetUid();
+
+    if (attachedRoom === room && attachedSheetOwner === sheetUid && fbDb && fbSdk) {
+      return { fbSdk, fbDb, room, sheetUid };
+    }
 
     if (typeof unsubDiceRoot === "function") {
       try { unsubDiceRoot(); } catch (e) {}
       unsubDiceRoot = null;
+    }
+
+    // При переключении между своим листом и стримом игрока очищаем локальный 3D-стол перед загрузкой стола владельца
+    if (attachedSheetOwner && attachedSheetOwner !== sheetUid) {
+      removeDice(state.dice.map((d) => d.id), false);
+      state.history = {};
+      renderHistory(false);
     }
 
     if (!fbSdk) {
@@ -1394,9 +1416,11 @@
     fbApp = existing || fbSdk.initializeApp(cfg, "pb-dice3d-app");
     fbDb = fbSdk.getDatabase(fbApp);
     attachedRoom = room;
+    attachedSheetOwner = sheetUid;
 
-    const rootRef = fbSdk.ref(fbDb, `rooms/${room}/dice3d`);
+    const rootRef = fbSdk.ref(fbDb, `rooms/${room}/players/${sheetUid}/dice3d`);
     unsubDiceRoot = fbSdk.onValue(rootRef, (snap) => {
+      if (attachedSheetOwner !== sheetUid) return;
       const d = snap.val() || {};
       state.remoteDice = d.dice || {};
       state.remoteHands = d.hands || {};
@@ -1422,20 +1446,20 @@
       renderHistory(!!isFreshIncoming);
     });
 
-    return { fbSdk, fbDb, room };
+    return { fbSdk, fbDb, room, sheetUid };
   }
 
   function dbSetPath(relPath, val) {
     ensureFirebaseConnected().then((net) => {
       if (!net) return;
-      net.fbSdk.set(net.fbSdk.ref(net.fbDb, `rooms/${net.room}/dice3d/${relPath}`), val);
+      net.fbSdk.set(net.fbSdk.ref(net.fbDb, `rooms/${net.room}/players/${net.sheetUid}/dice3d/${relPath}`), val);
     }).catch(() => {});
   }
 
   function dbUpdatePath(relPath, patch) {
     ensureFirebaseConnected().then((net) => {
       if (!net) return;
-      net.fbSdk.update(net.fbSdk.ref(net.fbDb, `rooms/${net.room}/dice3d/${relPath}`), patch);
+      net.fbSdk.update(net.fbSdk.ref(net.fbDb, `rooms/${net.room}/players/${net.sheetUid}/dice3d/${relPath}`), patch);
     }).catch(() => {});
   }
 
@@ -1562,10 +1586,12 @@
       dbSetPath("history/" + id, entry);
       const ks = Object.keys(state.history).sort();
       if (ks.length > 25) {
+        const patch = {};
         ks.slice(0, ks.length - 25).forEach((k) => {
           delete state.history[k];
-          dbSetPath("history/" + k, null);
+          patch[k] = null;
         });
+        dbUpdatePath("history", patch);
       }
     }
   }
@@ -1624,10 +1650,9 @@
     };
 
     document.getElementById("pbd-hw-clr").onclick = () => {
-      const ks = Object.keys(state.history);
       state.history = {};
       renderHistory(false);
-      ks.forEach((k) => dbSetPath("history/" + k, null));
+      dbSetPath("history", null);
     };
   }
 
@@ -1734,7 +1759,11 @@
   }
 
   function removeDice(ids, syncDb) {
+    if (!ids || !ids.length) return;
     const removedSet = new Set(ids);
+    const patch = {};
+    const now = Date.now();
+
     for (const id of ids) {
       const idx = state.dice.findIndex((d) => d.id === id);
       if (idx !== -1) {
@@ -1742,8 +1771,16 @@
         state.dice.splice(idx, 1);
       }
       state.selected.delete(id);
-      if (syncDb) dbSetPath("dice/" + id, null);
+      if (syncDb) {
+        deletedDiceIds.set(id, now);
+        patch[id] = null;
+      }
     }
+
+    if (syncDb && Object.keys(patch).length) {
+      dbUpdatePath("dice", patch);
+    }
+
     if (state.poolSpawnedIds.length) {
       state.poolSpawnedIds = state.poolSpawnedIds.filter((id) => !removedSet.has(id));
       if (!state.poolSpawnedIds.length) state.poolSpawnedSig = "";
@@ -2076,8 +2113,14 @@
     const me = getIdentity();
     const valid = new Set();
 
+    const now = Date.now();
+    for (const [delId, ts] of deletedDiceIds.entries()) {
+      if (now - ts > 5000) deletedDiceIds.delete(delId);
+    }
+
     Object.values(remoteDice || {}).forEach((sp) => {
       if (!sp?.id) return;
+      if (deletedDiceIds.has(sp.id)) return;
       if (sp.mode === "self" && sp.by !== me.uid) return;
       if (sp.mode === "gm" && !me.isGm && sp.by !== me.uid) return;
       valid.add(sp.id);
@@ -2300,7 +2343,7 @@
           <div id="pbd-themes" style="display:flex;gap:3px"></div>
         </div>
         <div style="display:grid;grid-template-columns:1fr auto auto;gap:5px;align-items:center">
-          <select id="pbd-mode" style="padding:3px 5px;font-size:10.5px"><option value="public">👁️ Видят все</option><option value="gm">👑 Только ГМ</option><option value="self">🕵️ Только мне</option></select>
+          <select id="pbd-mode" style="padding:3px 5px;font-size:10.5px"><option value="public">👁️ На лист (видит ГМ)</option><option value="gm">👑 Только ГМ</option><option value="self">🕵️ Только мне</option></select>
           <label style="display:inline-flex;align-items:center;gap:3px;font-size:10.5px"><input type="checkbox" id="pbd-aopen" checked style="width:auto"> 📜</label>
           <label style="display:inline-flex;align-items:center;gap:3px;font-size:10.5px"><input type="checkbox" id="pbd-snd" checked style="width:auto"> 🔊</label>
         </div>
@@ -2476,10 +2519,10 @@
       spawnDice([{ type, pct: false }], skillName);
     });
 
-    // Подключаемся к активной Firebase-комнате Пип-Бака
+    // Подключаемся к активной Firebase-комнате и листу текущего владельца
     setInterval(() => {
       ensureFirebaseConnected().catch(() => {});
-    }, 2000);
+    }, 600);
 
     const pwrBtn = document.getElementById("mechPwrBtn");
     if (pwrBtn) {
